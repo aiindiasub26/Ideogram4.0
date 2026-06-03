@@ -122,10 +122,12 @@ class Ideogram4Attention(nn.Module):
     self.num_heads = num_heads
     self.head_dim = hidden_size // num_heads
 
-    self.qkv = nn.Linear(hidden_size, hidden_size * 3, bias=False)
+    self.to_q = nn.Linear(hidden_size, hidden_size, bias=False)
+    self.to_k = nn.Linear(hidden_size, hidden_size, bias=False)
+    self.to_v = nn.Linear(hidden_size, hidden_size, bias=False)
     self.norm_q = Ideogram4RMSNorm(self.head_dim, eps=eps)
     self.norm_k = Ideogram4RMSNorm(self.head_dim, eps=eps)
-    self.o = nn.Linear(hidden_size, hidden_size, bias=False)
+    self.to_out = nn.ModuleList([nn.Linear(hidden_size, hidden_size, bias=False), nn.Dropout(0.0)])
 
   def forward(
     self,
@@ -136,9 +138,9 @@ class Ideogram4Attention(nn.Module):
   ) -> torch.Tensor:
     batch_size, seq_len, _ = x.shape
 
-    qkv = self.qkv(x)
-    qkv = qkv.view(batch_size, seq_len, 3, self.num_heads, self.head_dim)
-    q, k, v = qkv.unbind(dim=2)
+    q = self.to_q(x).view(batch_size, seq_len, self.num_heads, self.head_dim)
+    k = self.to_k(x).view(batch_size, seq_len, self.num_heads, self.head_dim)
+    v = self.to_v(x).view(batch_size, seq_len, self.num_heads, self.head_dim)
 
     q = self.norm_q(q)
     k = self.norm_k(k)
@@ -155,7 +157,7 @@ class Ideogram4Attention(nn.Module):
 
     out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
     out = out.transpose(1, 2).reshape(batch_size, seq_len, self.hidden_size)
-    return self.o(out)
+    return self.to_out[0](out)
 
 
 class Ideogram4MLP(nn.Module):
