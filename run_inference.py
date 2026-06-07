@@ -19,6 +19,8 @@ from ideogram4 import (
   moderate_prompt,
 )
 
+from cli_preflight import check_magic_prompt_key
+
 QUANTIZATION_REPOS = {
   "nf4": "ideogram-ai/ideogram-4-nf4",
   "fp8": "ideogram-ai/ideogram-4-fp8",
@@ -45,7 +47,7 @@ def _print_flags(label: str, flags: list[tuple[str, float]]) -> None:
     print(f"  {name}: {score:.3f}", file=sys.stderr)
 
 
-def main() -> None:
+def build_argparser() -> argparse.ArgumentParser:
   parser = argparse.ArgumentParser()
   parser.add_argument("--prompt", required=True)
   parser.add_argument("--output", default="output.png")
@@ -140,7 +142,22 @@ def main() -> None:
       "create a Visual Content Moderation project."
     ),
   )
+  return parser
+
+
+def main() -> None:
+  parser = build_argparser()
   args = parser.parse_args()
+
+  # Pre-flight: if magic-prompt is on but no key is set (via flag or env),
+  # fail fast before any network or model-load work. Saves a real Hive call
+  # and any partial model load in the common "I forgot the key" case.
+  if not check_magic_prompt_key(args):
+    parser.error(
+      "--magic-prompt is on but no API key was set. Provide one via "
+      "--magic-prompt-key, $MAGIC_PROMPT_API_KEY, or $IDEOGRAM_API_KEY; or "
+      "pass --no-magic-prompt to disable expansion."
+    )
 
   if args.hive_text_key:
     flags = moderate_prompt(args.prompt, args.hive_text_key)
@@ -158,14 +175,8 @@ def main() -> None:
 
   prompt = args.prompt
   if args.magic_prompt:
-    if not args.magic_prompt_key:
-      print(
-        "ERROR: magic prompt is enabled but no API key was found. Set "
-        "MAGIC_PROMPT_API_KEY, pass --magic-prompt-key, or disable expansion "
-        "with --no-magic-prompt.",
-        file=sys.stderr,
-      )
-      sys.exit(2)
+    # The pre-flight check above guarantees args.magic_prompt_key is set
+    # when args.magic_prompt is true.
     aspect_ratio = aspect_ratio_from_size(args.width, args.height)
     magic = MAGIC_PROMPTS[args.magic_prompt_model](api_key=args.magic_prompt_key)  # type: ignore[call-arg]
     print(
