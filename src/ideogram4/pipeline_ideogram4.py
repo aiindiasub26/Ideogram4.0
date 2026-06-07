@@ -231,7 +231,7 @@ def _load_indexed_or_single_state_dict(
 
 @dataclass
 class Ideogram4PipelineConfig:
-  weights_repo: str = "ideogram-ai/ideogram-4-nf4"
+  weights_repo: str = "ideogram-ai/ideogram-4-fp8"
   conditional_index_filename: str = (
     "transformer/diffusion_pytorch_model.safetensors.index.json"
   )

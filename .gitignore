@@ -164,6 +164,12 @@ cython_debug/
 # Generated sample outputs
 out.png
 output.png
+outputs/
+ui_work/
+hf_home/
+hf_cache/
+hf_xet_cache/
+pip_cache/
 
 # PyCharm
 #  JetBrains specific template is maintained in a separate JetBrains.gitignore that can

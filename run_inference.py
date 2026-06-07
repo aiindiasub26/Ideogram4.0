@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 import torch
 
@@ -35,8 +36,8 @@ def _default_device() -> str:
 
 
 def _default_quantization() -> str:
-  """nf4 (bitsandbytes 4-bit) is CUDA-only; fall back to fp8 on mps/cpu."""
-  return "nf4" if torch.cuda.is_available() else "fp8"
+  """Use the FP8 repo by default; NF4 remains available as an explicit choice."""
+  return "fp8"
 
 
 def _print_flags(label: str, flags: list[tuple[str, float]]) -> None:
@@ -54,7 +55,7 @@ def main() -> None:
   parser.add_argument(
     "--sampler-preset",
     choices=sorted(PRESETS.keys()),
-    default="V4_QUALITY_48",
+    default="V4_TURBO_12",
     help=(
       "Named sampler preset that bundles num_steps, per-step CFG schedule, "
       "mu, and std. To use a different configuration, add a new entry to "
@@ -73,7 +74,7 @@ def main() -> None:
       f"from {QUANTIZATION_REPOS['nf4']} (CUDA only). 'fp8' loads weight-only "
       f"e4m3 float8 transformer weights from {QUANTIZATION_REPOS['fp8']}; "
       "activations stay bf16, so it runs on any device (no FP8 hardware needed). "
-      "Defaults to nf4 when CUDA is available, otherwise fp8."
+      "Defaults to fp8; pass 'nf4' explicitly if you want the CUDA-only 4-bit repo."
     ),
   )
   parser.add_argument(
@@ -178,11 +179,24 @@ def main() -> None:
 
   preset = PRESETS[args.sampler_preset]
 
+  started = time.perf_counter()
+  print(
+    f"Loading Ideogram 4 ({args.quantization}) on {args.device} at {args.width}x{args.height} "
+    f"with {args.sampler_preset}...",
+    file=sys.stderr,
+    flush=True,
+  )
   pipe = Ideogram4Pipeline.from_pretrained(
     config=Ideogram4PipelineConfig(weights_repo=QUANTIZATION_REPOS[args.quantization]),
     device=args.device,
     dtype=torch.bfloat16,
   )
+  if args.device == "cuda":
+    torch.cuda.synchronize()
+  print(f"Loaded pipeline in {time.perf_counter() - started:.1f}s.", file=sys.stderr, flush=True)
+
+  generating = time.perf_counter()
+  print("Generating image...", file=sys.stderr, flush=True)
   images = pipe(
     prompt,
     height=args.height,
@@ -194,6 +208,9 @@ def main() -> None:
     seed=args.seed,
     raise_on_caption_issues=not args.warn_on_caption_issues,
   )
+  if args.device == "cuda":
+    torch.cuda.synchronize()
+  print(f"Generated image in {time.perf_counter() - generating:.1f}s.", file=sys.stderr, flush=True)
 
   if args.hive_visual_key:
     flags = moderate_image(images[0], args.hive_visual_key)
